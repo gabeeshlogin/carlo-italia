@@ -208,3 +208,11 @@ radial-gradient(circle at 6% 18%,rgba(255,206,120,.55) 0 3px,transparent 14px),r
 @media (max-width:760px){.home-book{grid-template-columns:minmax(0,1fr)}.cb-inner{padding:20px 16px 22px}.cb-label{font-size:18px}.cb-timegrid{grid-template-columns:repeat(4,1fr)}.cb-month{min-width:0}}
 @media (max-width:400px){.cb-sizes{gap:4px}.cb-chip{height:44px;font-size:16px}.cb-days{gap:4px}.cb-day{min-height:54px}.cb-day b{font-size:18px}.cb-timegrid{grid-template-columns:repeat(3,1fr)}.cb-grid{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.cb-loading i,.cb-tick circle,.cb-tick path{animation:none;stroke-dashoffset:0}}
+
+/* Holiday closure notice: hides itself from the reopening date (see script.js) */
+.holiday-bar{background:var(--green);color:#fff;text-align:center;padding:12px 20px;font-size:16px;line-height:1.45}
+.holiday-bar strong{font-weight:700}
+.holiday-bar a{color:#fff}
+.holiday-note{border-left:4px solid var(--green);background:var(--plaster);padding:14px 18px;margin-bottom:24px;font-size:16px;line-height:1.5}
+.holiday-note strong{display:block}
+[data-until][hidden]{display:none}

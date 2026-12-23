@@ -25,6 +25,7 @@
   function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function parse(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function fmtTime(t) { var p = t.split(':'), h = +p[0], m = +p[1], ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return h + (m ? ':' + p[1] : '') + ap; }
+  var LEAVE = ['2027-01-01', '2027-01-18']; // annual leave, first and last closed day
   var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function mount(root) {
@@ -96,6 +97,7 @@
       if (state.date) loadTimes();
     }
     function isOpen(d) {
+      if (iso(d) >= LEAVE[0] && iso(d) <= LEAVE[1]) return false;
       var c = state.cfg; if (!c) return true;
       return c.openDays.indexOf(d.getDay()) > -1 && c.closed.indexOf(iso(d)) < 0;
     }
