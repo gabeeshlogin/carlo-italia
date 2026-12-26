@@ -106,3 +106,12 @@ function refund_(r) {
     return false;
   }
 }
+
+/* Run from the editor after adding WHOP_KEY and WHOP_ACCOUNT. Makes a £1 payment link and reads the payments list. Takes no money. */
+function testWhop() {
+  var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', metadata: { booking: 'TEST' }, redirect_url: CFG.site + '/book.html',
+    variant: { account_id: depProp_('WHOP_ACCOUNT'), currency: 'gbp', billing_type: 'one_time', initial_price: 1, description: 'Test deposit' } });
+  console.log('Payment link: ' + c.purchase_url);
+  var p = whop_('get', '/payments?account_id=' + encodeURIComponent(depProp_('WHOP_ACCOUNT')) + '&status=paid&first=5');
+  console.log('Payments list works, paid so far: ' + (p.data || []).length + (p.data && p.data[0] ? ', newest metadata: ' + JSON.stringify(p.data[0].metadata) : ''));
+}
