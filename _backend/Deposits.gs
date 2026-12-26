@@ -4,14 +4,19 @@
  *   WHOP_KEY      API key for the Whop business that receives the deposits (keep it here only)
  *   WHOP_ACCOUNT  that business's ID, starts biz_
  *   DEPOSIT_ON    1 to switch deposits on, anything else is off
- * Optional: WHOP_PRODUCT (prod_...), WHOP_SANDBOX (1 = practice mode, no real money)
+ * Optional: WHOP_PRODUCT (prod_...)
  * Add a time trigger for sweepDeposits every 5 minutes, so guests who pay and close the page are still confirmed.
  */
 var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24,
   // cards only: other methods are slower or awkward to refund
   cards: { enabled: ['card', 'apple_pay', 'google_pay'], disabled: [], include_platform_defaults: false } };
 
-function depProp_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
+// while DEPOSIT_ON is 'test', everything runs on Whop's sandbox with WHOP_TEST_KEY and WHOP_TEST_ACCOUNT, so no real money can move
+function depProp_(k) {
+  var p = PropertiesService.getScriptProperties();
+  if ((k === 'WHOP_KEY' || k === 'WHOP_ACCOUNT') && p.getProperty('DEPOSIT_ON') === 'test') k = k.replace('WHOP_', 'WHOP_TEST_');
+  return p.getProperty(k) || '';
+}
 // DEPOSIT_ON 'test' = only bookings made from book.html?testdeposit=1 are asked to pay
 function depositOn_(test) { var on = depProp_('DEPOSIT_ON'); return (on === '1' || (on === 'test' && test === true)) && !!depProp_('WHOP_KEY') && !!depProp_('WHOP_ACCOUNT'); }
 function depositInfo_(test) { return depositOn_(test) ? { per: DEP.perPerson, hours: DEP.refundHours, hold: DEP.holdMins } : null; }
@@ -21,7 +26,7 @@ function depState_(r) { return String(r.deposit || '').split(':')[0]; }
 function holding_(r) { return r.status === 'pending' && +r.held > Date.now(); }
 
 function whop_(method, path, body, idem) {
-  var base = depProp_('WHOP_SANDBOX') === '1' ? 'https://sandbox-api.whop.com/api/v1' : 'https://api.whop.com/api/v1';
+  var base = depProp_('DEPOSIT_ON') === 'test' ? 'https://sandbox-api.whop.com/api/v1' : 'https://api.whop.com/api/v1';
   var h = { Authorization: 'Bearer ' + depProp_('WHOP_KEY'), 'Api-Version-Date': '2026-12-23' };
   if (idem) h['Idempotency-Key'] = idem;
   var o = { method: method, headers: h, muteHttpExceptions: true };
@@ -45,7 +50,7 @@ function startPay_(b) {
     var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', variant: v, metadata: { booking: b.id }, payment_method_configuration: DEP.cards,
       redirect_url: CFG.site + '/book.html?dep=' + encodeURIComponent(b.id) + '&t=' + b.token }, 'dep-' + b.token);
     if (!c.purchase_url) throw new Error('no purchase_url');
-    var url = /^https/.test(c.purchase_url) ? c.purchase_url : 'https://whop.com' + c.purchase_url;
+    var url = /^https/.test(c.purchase_url) ? c.purchase_url : (depProp_('DEPOSIT_ON') === 'test' ? 'https://sandbox.whop.com' : 'https://whop.com') + c.purchase_url;
     change_(b.id, function (r) { r.coId = c.id; r.payUrl = url; return true; });
     return { ok: true, pay: url, id: b.id, t: b.token, amount: amount };
   } catch (e) {
