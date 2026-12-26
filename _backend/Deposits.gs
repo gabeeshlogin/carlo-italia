@@ -111,9 +111,17 @@ function refund_(r) {
   } catch (e) {
     console.error(e);
     change_(r.id, function (x) { x.deposit = 'refund failed:' + depAmount_(x); return true; });
-    try { MailApp.sendEmail({ to: CFG.notifyEmail, subject: 'Deposit refund needs doing by hand: ' + r.id, body: r.name + ' (' + r.email + ') is owed £' + depAmount_(r) + ' for booking ' + r.id + ', payment ' + r.payId + '. The automatic refund did not go through.' }); } catch (x) { console.error(x); }
+    try { MailApp.sendEmail({ to: r.source === 'test' ? r.email : CFG.notifyEmail, subject: 'Deposit refund needs doing by hand: ' + r.id, body: r.name + ' (' + r.email + ') is owed £' + depAmount_(r) + ' for booking ' + r.id + ', payment ' + r.payId + '. The automatic refund did not go through. Reason: ' + String(e.message || e).slice(0, 300) }); } catch (x) { console.error(x); }
     return false;
   }
+}
+
+/* Practice mode only: refunds the newest practice payment and prints Whop's reply. */
+function testRefund() {
+  if (depProp_('DEPOSIT_ON') !== 'test') throw new Error('Only runs in practice mode');
+  var p = whop_('get', '/payments?account_id=' + encodeURIComponent(depProp_('WHOP_ACCOUNT')) + '&status=paid&first=1').data[0];
+  console.log('Payment: ' + JSON.stringify({ id: p.id, status: p.status, sub: p.substatus, total: p.total, refundable: p.refundable, tax: p.tax_amount }));
+  try { var r = whop_('post', '/payments/' + p.id + '/refund', {}); console.log('Refund worked: ' + r.status + ' ' + r.substatus + ' ' + r.refunded_amount); } catch (e) { console.log('Refund failed: ' + e.message); }
 }
 
 /* Run from the editor after adding WHOP_KEY and WHOP_ACCOUNT. Makes a £1 payment link and reads the payments list. Takes no money. */
