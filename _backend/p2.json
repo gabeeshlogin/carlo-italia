@@ -1,1 +1,0 @@
-[["if (depositOn_(d.test === true)) { b.status", "if (depositOn_(d.test === true)) { if (depProp_('DEPOSIT_ON') === 'test') b.source = 'test'; b.status"], ["function notify_(b, kind) {\n", "function notify_(b, kind) {\n  if (b.source === 'test') return; // deposit tests don't alert the restaurant\n"]]
