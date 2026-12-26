@@ -10,8 +10,9 @@
 var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24 };
 
 function depProp_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
-function depositOn_() { return depProp_('DEPOSIT_ON') === '1' && !!depProp_('WHOP_KEY') && !!depProp_('WHOP_ACCOUNT'); }
-function depositInfo_() { return depositOn_() ? { per: DEP.perPerson, hours: DEP.refundHours, hold: DEP.holdMins } : null; }
+// DEPOSIT_ON 'test' = only bookings made from book.html?testdeposit=1 are asked to pay
+function depositOn_(test) { var on = depProp_('DEPOSIT_ON'); return (on === '1' || (on === 'test' && test === true)) && !!depProp_('WHOP_KEY') && !!depProp_('WHOP_ACCOUNT'); }
+function depositInfo_(test) { return depositOn_(test) ? { per: DEP.perPerson, hours: DEP.refundHours, hold: DEP.holdMins } : null; }
 function depAmount_(r) { return +(String(r.deposit || '').split(':')[1] || 0); }
 function depState_(r) { return String(r.deposit || '').split(':')[0]; }
 // an unpaid booking keeps its table only until the hold runs out

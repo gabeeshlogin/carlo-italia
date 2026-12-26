@@ -4,6 +4,8 @@
   var API = 'https://script.google.com/macros/s/AKfycbzjqKTC0CLT7kqkpCGWdEVA_Q1rLzpZp0xr3hY4IeMJLD91gcpk8TylPjZWG1DJ5U18/exec';
   var PHONE = '01372 650293', TEL = 'tel:+441372650293';
 
+  var TEST = /[?&]testdeposit=1/.test(window.location.search); // private deposit test, see _backend
+
   function el(tag, attrs, kids) {
     var e = document.createElement(tag);
     for (var k in attrs || {}) {
@@ -181,6 +183,7 @@
       if (!s2.reportValidity()) return;
       submit.disabled = true; submit.textContent = dep() ? 'Opening payment…' : 'Booking…';
       var body = { a: 'book', size: state.size, date: state.date, time: state.time, name: fName.querySelector('input').value, email: fEmail.querySelector('input').value, phone: fPhone.querySelector('input').value, notes: fNotes.querySelector('textarea').value, consent: consent.checked, website: hp.value };
+      if (TEST) body.test = true;
       // The booking is saved before the confirmation emails and alerts go out, so if the reply is slow or the
       // connection drops, sending the same details again is safe: the server spots the duplicate and returns it.
       function attempt(n) {
@@ -244,7 +247,7 @@
     setSize(2);
     times.appendChild(el('p', { class: 'cb-hint', text: 'Pick a day to see the free times.' }));
     buildDays();
-    get({ a: 'cfg' }).then(function (c) {
+    get(TEST ? { a: 'cfg', test: 1 } : { a: 'cfg' }).then(function (c) {
       if (!c || !c.ok) return;
       state.cfg = c; setSize(state.size);
       var first = buildDays();
