@@ -7,7 +7,9 @@
  * Optional: WHOP_PRODUCT (prod_...), WHOP_SANDBOX (1 = practice mode, no real money)
  * Add a time trigger for sweepDeposits every 5 minutes, so guests who pay and close the page are still confirmed.
  */
-var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24 };
+var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24,
+  // cards only: other methods are slower or awkward to refund
+  cards: { enabled: ['card', 'apple_pay', 'google_pay'], disabled: [], include_platform_defaults: false } };
 
 function depProp_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
 // DEPOSIT_ON 'test' = only bookings made from book.html?testdeposit=1 are asked to pay
@@ -40,7 +42,7 @@ function startPay_(b) {
     var amount = depAmount_(b), v = { account_id: depProp_('WHOP_ACCOUNT'), currency: 'gbp', billing_type: 'one_time', initial_price: amount,
       description: 'Deposit for ' + b.size + (+b.size === 1 ? ' guest' : ' guests') + ' at ' + CFG.name + ', ' + nice_(b.date, b.time) + '. It comes off your bill.' };
     if (depProp_('WHOP_PRODUCT')) v.product_id = depProp_('WHOP_PRODUCT');
-    var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', variant: v, metadata: { booking: b.id },
+    var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', variant: v, metadata: { booking: b.id }, payment_method_configuration: DEP.cards,
       redirect_url: CFG.site + '/book.html?dep=' + encodeURIComponent(b.id) + '&t=' + b.token }, 'dep-' + b.token);
     if (!c.purchase_url) throw new Error('no purchase_url');
     var url = /^https/.test(c.purchase_url) ? c.purchase_url : 'https://whop.com' + c.purchase_url;
@@ -110,7 +112,7 @@ function refund_(r) {
 
 /* Run from the editor after adding WHOP_KEY and WHOP_ACCOUNT. Makes a £1 payment link and reads the payments list. Takes no money. */
 function testWhop() {
-  var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', metadata: { booking: 'TEST' }, redirect_url: CFG.site + '/book.html',
+  var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', metadata: { booking: 'TEST' }, payment_method_configuration: DEP.cards, redirect_url: CFG.site + '/book.html',
     variant: { account_id: depProp_('WHOP_ACCOUNT'), currency: 'gbp', billing_type: 'one_time', initial_price: 1, description: 'Test deposit' } });
   console.log('Payment link: ' + c.purchase_url);
   var p = whop_('get', '/payments?account_id=' + encodeURIComponent(depProp_('WHOP_ACCOUNT')) + '&status=paid&first=5');
