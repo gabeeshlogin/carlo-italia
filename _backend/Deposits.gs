@@ -7,7 +7,7 @@
  * Optional: WHOP_PRODUCT (prod_...)
  * Add a time trigger for sweepDeposits every 5 minutes, so guests who pay and close the page are still confirmed.
  */
-var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24,
+var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24, retryHours: 6, alert: 'ismael@sitepilots.co.uk',
   // cards only: other methods are slower or awkward to refund
   cards: { enabled: ['card', 'apple_pay', 'google_pay'], disabled: [], include_platform_defaults: false } };
 
@@ -96,22 +96,31 @@ function checkPaid_(d) { // the guest's page asks this after Whop sends them bac
 }
 function sweepDeposits() {
   if (!depProp_('WHOP_KEY')) return;
-  rows_().filter(function (r) { return r.status === 'pending'; }).forEach(function (r) { try { settle_(r); } catch (e) { console.error(e); } });
+  var testing = depProp_('DEPOSIT_ON') === 'test';
+  rows_().filter(function (r) { return (r.source === 'test') === testing; }).forEach(function (r) {
+    try {
+      if (r.status === 'pending') settle_(r);
+      else if (depState_(r) === 'refund failed' && Date.now() > +r.held) refund_(r);
+    } catch (e) { console.error(e); }
+  });
 }
 
 /* ---------- giving it back ---------- */
 function hoursLeft_(r) { var n = nowLondon_(); return (daysBetween_(n.date, r.date) * 1440 + toMins_(r.time) - n.mins) / 60; }
 function refundable_(r) { return depState_(r) === 'paid' && hoursLeft_(r) >= DEP.refundHours; }
+// Whop refunds out of the balance it has already released (about 4 days after a payment), so a refund can be turned down at first. Those are retried by sweepDeposits.
 function refund_(r) {
-  if (depState_(r) !== 'paid' || !r.payId) return false;
+  var first = depState_(r) === 'paid';
+  if ((!first && depState_(r) !== 'refund failed') || !r.payId) return false;
   try {
-    whop_('post', '/payments/' + encodeURIComponent(r.payId) + '/refund', {}, 'refund-' + r.payId);
+    whop_('post', '/payments/' + encodeURIComponent(r.payId) + '/refund', {}, 'refund-' + r.payId + '-' + r.held); // new key for each try, or Whop would repeat its last answer
     change_(r.id, function (x) { x.deposit = 'refunded:' + depAmount_(x); return true; });
     return true;
   } catch (e) {
     console.error(e);
-    change_(r.id, function (x) { x.deposit = 'refund failed:' + depAmount_(x); return true; });
-    try { MailApp.sendEmail({ to: r.source === 'test' ? r.email : CFG.notifyEmail, subject: 'Deposit refund needs doing by hand: ' + r.id, body: r.name + ' (' + r.email + ') is owed £' + depAmount_(r) + ' for booking ' + r.id + ', payment ' + r.payId + '. The automatic refund did not go through. Reason: ' + String(e.message || e).slice(0, 300) }); } catch (x) { console.error(x); }
+    if (/already.*refunded/i.test(e.message)) { change_(r.id, function (x) { x.deposit = 'refunded:' + depAmount_(x); return true; }); return true; }
+    change_(r.id, function (x) { x.deposit = 'refund failed:' + depAmount_(x); x.held = String(Date.now() + DEP.retryHours * 36e5); return true; });
+    if (first) try { MailApp.sendEmail({ to: DEP.alert, subject: 'Carlo Italia deposit refund waiting: ' + r.id, body: r.name + ' (' + r.email + ') is owed £' + depAmount_(r) + ' for booking ' + r.id + ', payment ' + r.payId + '. Whop would not refund it yet, so we will keep trying every ' + DEP.retryHours + ' hours. If the Whop balance is low, leave money in it or top it up. Whop said: ' + String(e.message || e).slice(0, 300) }); } catch (x) { console.error(x); }
     return false;
   }
 }
