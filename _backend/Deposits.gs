@@ -108,7 +108,7 @@ function sweepDeposits() {
 /* ---------- giving it back ---------- */
 function hoursLeft_(r) { var n = nowLondon_(); return (daysBetween_(n.date, r.date) * 1440 + toMins_(r.time) - n.mins) / 60; }
 function refundable_(r) { return depState_(r) === 'paid' && hoursLeft_(r) >= DEP.refundHours; }
-// Whop refunds out of the balance it has already released (about 4 days after a payment), so a refund can be turned down at first. Those are retried by sweepDeposits.
+// Whop refunds out of the account's balance. Fees come off each deposit, so if the balance is below the refund it is turned down. Those are retried by sweepDeposits.
 function refund_(r) {
   var first = depState_(r) === 'paid';
   if ((!first && depState_(r) !== 'refund failed') || !r.payId) return false;

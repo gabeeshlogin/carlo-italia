@@ -1,0 +1,1 @@
+[["// Whop refunds out of the balance it has already released (about 4 days after a payment), so a refund can be turned down at first. Those are retried by sweepDeposits.", "// Whop refunds out of the account's balance. Fees come off each deposit, so if the balance is below the refund it is turned down. Those are retried by sweepDeposits."]]
