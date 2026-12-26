@@ -74,6 +74,8 @@
     s2.appendChild(fNotes);
     s2.appendChild(hp);
     s2.appendChild(el('label', { class: 'cb-consent' }, [consent, el('span', { html: 'I agree to Carlo Italia using these details to manage my booking. <a href="privacy.html">Privacy</a>' })]));
+    var depBox = el('div', { class: 'cb-deposit', hidden: '' });
+    s2.appendChild(depBox);
     var err = el('p', { class: 'cb-error', role: 'alert' });
     var submit = el('button', { type: 'submit', class: 'button cb-submit', text: 'Confirm booking' });
     s2.appendChild(err);
@@ -153,19 +155,31 @@
         times.appendChild(el('p', { class: 'cb-hint', html: 'We could not load times just now. Please try again, or call <a href="' + TEL + '">' + PHONE + '</a>.' }));
       });
     }
+    // card deposit: only shown when the booking system says it is switched on
+    function dep() { return state.cfg && state.cfg.deposit; }
+    function label() { return dep() ? 'Pay £' + dep().per * state.size + ' and book' : 'Confirm booking'; }
+    function showDeposit() {
+      var d = dep(); depBox.hidden = !d; submit.textContent = label(); if (!d) return;
+      depBox.innerHTML = '';
+      depBox.appendChild(el('b', { text: '£' + d.per * state.size + ' deposit to pay now' }));
+      depBox.appendChild(el('p', { text: 'That’s £' + d.per + ' per person, and it comes off your bill on the day.' }));
+      depBox.appendChild(el('p', { text: 'Cancel at least ' + d.hours + ' hours before and we’ll refund it. If you cancel later than that or don’t arrive, we keep it.' }));
+      depBox.appendChild(el('p', { text: 'You’ll pay by card on Whop, our payment provider, then come straight back here. We hold your table for ' + d.hold + ' minutes while you pay.' }));
+    }
     function niceDate(v) { var d = parse(v); return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MON[d.getMonth()]; }
     function toDetails() {
       summary.innerHTML = '';
       summary.appendChild(el('b', { text: niceDate(state.date) + ', ' + fmtTime(state.time) }));
       summary.appendChild(el('span', { text: state.size + (state.size === 1 ? ' guest' : ' guests') }));
       err.textContent = '';
+      showDeposit();
       show(2);
     }
     s2.addEventListener('submit', function (ev) {
       ev.preventDefault();
       err.textContent = '';
       if (!s2.reportValidity()) return;
-      submit.disabled = true; submit.textContent = 'Booking…';
+      submit.disabled = true; submit.textContent = dep() ? 'Opening payment…' : 'Booking…';
       var body = { a: 'book', size: state.size, date: state.date, time: state.time, name: fName.querySelector('input').value, email: fEmail.querySelector('input').value, phone: fPhone.querySelector('input').value, notes: fNotes.querySelector('textarea').value, consent: consent.checked, website: hp.value };
       // The booking is saved before the confirmation emails and alerts go out, so if the reply is slow or the
       // connection drops, sending the same details again is safe: the server spots the duplicate and returns it.
@@ -176,8 +190,10 @@
           return new Promise(function (res) { setTimeout(res, 2500 * n); }).then(function () { return attempt(n + 1); });
         });
       }
+      var leaving = false;
       attempt(1)
         .then(function (r) {
+          if (r.ok && r.pay) { leaving = true; window.location.href = r.pay; return; }
           if (r.ok) {
             s3.innerHTML = '';
             s3.appendChild(el('div', { class: 'cb-tick', 'aria-hidden': 'true', html: '<svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>' }));
@@ -192,8 +208,38 @@
           }
         })
         .catch(function () { err.textContent = 'We could not reach the booking system. Please try again, or call ' + PHONE + '.'; })
-        .then(function () { submit.disabled = false; submit.textContent = 'Confirm booking'; });
+        .then(function () { if (leaving) return; submit.disabled = false; submit.textContent = label(); });
     });
+
+    // back from the payment page: ask the booking system whether the deposit arrived
+    function returned(id, t) {
+      var tries = 0;
+      function say(title, text, extra) { s3.innerHTML = ''; s3.appendChild(el('h3', { text: title })); s3.appendChild(el('p', { text: text })); if (extra) s3.appendChild(extra); }
+      function again() { return el('a', { class: 'button', href: 'book.html', text: 'Choose another time' }); }
+      say('Checking your payment…', 'This only takes a few seconds. Please keep this page open.');
+      show(3);
+      (function ask() {
+        tries++;
+        post({ a: 'paid', id: id, t: t }).then(function (r) {
+          if (!r.ok) throw new Error(r.error);
+          if (r.state === 'confirmed') {
+            history.replaceState(null, '', 'book.html');
+            say('You’re booked in', r.size + (+r.size === 1 ? ' guest' : ' guests') + ', reference ' + r.id);
+            s3.insertBefore(el('p', { class: 'cb-big', text: r.when }), s3.children[1]);
+            s3.appendChild(el('p', { text: 'Your £' + r.amount + ' deposit is paid and comes off your bill.' }));
+            s3.appendChild(el('p', { class: 'cb-hint', text: 'We have emailed your confirmation to ' + r.email + '. It has a link to cancel if your plans change.' }));
+          } else if (r.state === 'refunded') say('That time has gone', 'Your payment reached us after your table was released, and that time is now full. We are refunding your £' + r.amount + ' deposit.', again());
+          else if (r.state === 'expired' || r.state === 'cancelled') say('This booking has ended', 'It is no longer held. If you think you have paid, please call us on ' + PHONE + '.', again());
+          else if (tries < 8) setTimeout(ask, 3000);
+          else say('We haven’t seen your payment yet', 'If you have paid, we will email your confirmation as soon as it arrives. You don’t need to pay again. If you haven’t, you are not booked in yet.', r.pay ? el('a', { class: 'button', href: r.pay, text: 'Finish paying £' + r.amount }) : again());
+        }).catch(function () {
+          if (tries < 8) return setTimeout(ask, 3000);
+          say('We couldn’t check your payment', 'If you have paid, your confirmation will arrive by email. If it doesn’t, please call us on ' + PHONE + '.');
+        });
+      })();
+    }
+    var back = new URLSearchParams(window.location.search);
+    if (back.get('dep') && back.get('t')) returned(back.get('dep'), back.get('t'));
 
     setSize(2);
     times.appendChild(el('p', { class: 'cb-hint', text: 'Pick a day to see the free times.' }));

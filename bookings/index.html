@@ -112,6 +112,7 @@ main{max-width:900px;margin:0 auto;padding:14px}
 .toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:700;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 .sync{font-size:12px;opacity:.7}
+.dep{font-size:13px}.dep.ok{color:#1f6b3a}
 </style>
 </head>
 <body>
@@ -252,6 +253,7 @@ main{max-width:900px;margin:0 auto;padding:14px}
     var nowM=data.now.mins,isToday=date===data.now.date;
     L.innerHTML=data.bookings.map(card).join('');
   }
+  function dep(d){var p=String(d||'').split(':');if(!p[1])return '';return '<b class="dep '+(p[0]==='paid'?'ok':'')+'">£'+esc(p[1])+' deposit '+(p[0]==='paid'?'paid, take off bill':esc(p[0]))+'</b>'}
   function card(b){
       var st=b.status,acts='';
       if(st==='confirmed')acts='<button class="seat" data-s="seated">Seated</button><button data-s="noshow">No-show</button><button data-s="cancelled">Cancel</button>';
@@ -260,7 +262,7 @@ main{max-width:900px;margin:0 auto;padding:14px}
       var end=hm(Math.min(mins(b.time)+data.duration,1439));
       return '<article class="bk '+st+'" data-id="'+b.id+'"><div class="t">'+nice(b.time)+'<small>to '+nice(end)+'</small></div>'+
         '<div class="who">'+esc(b.name)+' <span class="n">'+b.size+'</span>'+(st!=='confirmed'?' <span class="chip '+st+'">'+(st==='noshow'?'no-show':st)+'</span>':'')+'</div>'+
-        '<div class="meta"><select class="tsel" aria-label="Table">'+tableOpts(b.tables)+'</select>'+(b.phone?'<a href="tel:'+esc(b.phone)+'">'+esc(b.phone)+'</a>':'')+'<span>'+esc(b.source)+'</span></div>'+
+        '<div class="meta"><select class="tsel" aria-label="Table">'+tableOpts(b.tables)+'</select>'+(b.phone?'<a href="tel:'+esc(b.phone)+'">'+esc(b.phone)+'</a>':'')+'<span>'+esc(b.source)+'</span>'+dep(b.deposit)+'</div>'+
         (b.notes?'<div class="note">'+esc(b.notes)+'</div>':'<div></div>')+
         '<div class="acts">'+acts+'</div></article>';
   }

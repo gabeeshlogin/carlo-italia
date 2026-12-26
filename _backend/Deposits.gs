@@ -1,0 +1,108 @@
+/**
+ * Card deposits for online bookings, taken through Whop.
+ * Off until all three script properties are set, so nothing changes for guests before then:
+ *   WHOP_KEY      API key for the Whop business that receives the deposits (keep it here only)
+ *   WHOP_ACCOUNT  that business's ID, starts biz_
+ *   DEPOSIT_ON    1 to switch deposits on, anything else is off
+ * Optional: WHOP_PRODUCT (prod_...), WHOP_SANDBOX (1 = practice mode, no real money)
+ * Add a time trigger for sweepDeposits every 5 minutes, so guests who pay and close the page are still confirmed.
+ */
+var DEP = { perPerson: 10, holdMins: 30, refundHours: 24, keepChecking: 24 };
+
+function depProp_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
+function depositOn_() { return depProp_('DEPOSIT_ON') === '1' && !!depProp_('WHOP_KEY') && !!depProp_('WHOP_ACCOUNT'); }
+function depositInfo_() { return depositOn_() ? { per: DEP.perPerson, hours: DEP.refundHours, hold: DEP.holdMins } : null; }
+function depAmount_(r) { return +(String(r.deposit || '').split(':')[1] || 0); }
+function depState_(r) { return String(r.deposit || '').split(':')[0]; }
+// an unpaid booking keeps its table only until the hold runs out
+function holding_(r) { return r.status === 'pending' && +r.held > Date.now(); }
+
+function whop_(method, path, body, idem) {
+  var base = depProp_('WHOP_SANDBOX') === '1' ? 'https://sandbox-api.whop.com/api/v1' : 'https://api.whop.com/api/v1';
+  var h = { Authorization: 'Bearer ' + depProp_('WHOP_KEY'), 'Api-Version-Date': '2026-12-23' };
+  if (idem) h['Idempotency-Key'] = idem;
+  var o = { method: method, headers: h, muteHttpExceptions: true };
+  if (body) { o.contentType = 'application/json'; o.payload = JSON.stringify(body); }
+  var r = UrlFetchApp.fetch(base + path, o), code = r.getResponseCode();
+  if (code < 200 || code > 299) throw new Error('Whop ' + code + ' ' + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText() || '{}');
+}
+function rowById_(id) { return rows_().filter(function (x) { return x.id === id; })[0] || null; }
+function change_(id, fn) { // re-reads the row under a lock so two checks can't both act on it
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { var r = rowById_(id); if (!r) return null; var out = fn(r); if (out) { r.updated = nowLondon_().iso; writeRow_(r); SpreadsheetApp.flush(); } return out ? r : null; } finally { lock.releaseLock(); }
+}
+
+/* ---------- taking the payment ---------- */
+function startPay_(b) {
+  try {
+    var amount = depAmount_(b), v = { account_id: depProp_('WHOP_ACCOUNT'), currency: 'gbp', billing_type: 'one_time', initial_price: amount,
+      description: 'Deposit for ' + b.size + (+b.size === 1 ? ' guest' : ' guests') + ' at ' + CFG.name + ', ' + nice_(b.date, b.time) + '. It comes off your bill.' };
+    if (depProp_('WHOP_PRODUCT')) v.product_id = depProp_('WHOP_PRODUCT');
+    var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', variant: v, metadata: { booking: b.id },
+      redirect_url: CFG.site + '/book.html?dep=' + encodeURIComponent(b.id) + '&t=' + b.token }, 'dep-' + b.token);
+    if (!c.purchase_url) throw new Error('no purchase_url');
+    var url = /^https/.test(c.purchase_url) ? c.purchase_url : 'https://whop.com' + c.purchase_url;
+    change_(b.id, function (r) { r.coId = c.id; r.payUrl = url; return true; });
+    return { ok: true, pay: url, id: b.id, t: b.token, amount: amount };
+  } catch (e) {
+    console.error(e);
+    change_(b.id, function (r) { r.status = 'expired'; r.held = '0'; return true; }); // give the table back
+    return { ok: false, error: 'pay', msg: 'We could not open the payment page just now. Please try again, or call us on ' + CFG.phone + '.' };
+  }
+}
+function payAgain_(r) { return r.payUrl ? { ok: true, pay: r.payUrl, id: r.id, t: r.token, amount: depAmount_(r) } : { ok: false, error: 'busy', msg: 'We are still setting up your payment. Please try again in a moment.' }; }
+
+function findPayment_(r) {
+  var from = new Date(+r.held - (DEP.holdMins + 5) * 60000).toISOString();
+  var res = whop_('get', '/payments?account_id=' + encodeURIComponent(depProp_('WHOP_ACCOUNT')) + '&status=paid&first=100&created_after=' + encodeURIComponent(from));
+  return (res.data || []).filter(function (p) { return (p.metadata && p.metadata.booking === r.id) || (r.coId && p.checkout_configuration_id === r.coId); })[0] || null;
+}
+function settle_(r) { // returns 'confirmed', 'waiting', 'expired' or 'refunded'
+  if (r.status !== 'pending') return r.status;
+  var pay = findPayment_(r), result = 'waiting';
+  if (!pay) {
+    if (Date.now() > +r.held + DEP.keepChecking * 36e5) { change_(r.id, function (x) { if (x.status !== 'pending') return false; x.status = 'expired'; return true; }); return 'expired'; }
+    return 'waiting';
+  }
+  var done = change_(r.id, function (x) {
+    if (x.status !== 'pending') { result = x.status; return false; }
+    x.payId = pay.id; x.deposit = 'paid:' + depAmount_(x);
+    var busy = busy_(rows_(), x.date, x.id), s = toMins_(x.time), ids = x.tables.split('+');
+    if (!free_(busy, ids, s, s + CFG.duration)) x.tables = allocate_(busy, +x.size, s); // paid after the hold ran out
+    x.status = x.tables && dayStatus_(x.date, +x.size, true).open ? 'confirmed' : 'expired';
+    result = x.status; return true;
+  });
+  if (!done) return result;
+  if (result === 'confirmed') { guestEmail_(done); notify_(done, 'new'); return 'confirmed'; }
+  refund_(done);
+  try { MailApp.sendEmail({ to: done.email, subject: 'Your booking at ' + CFG.name, name: CFG.name, replyTo: CFG.notifyEmail,
+    body: 'Hello ' + done.name + ',\n\nSorry, your payment reached us after your table was released and that time is now full, so you are not booked in. We are refunding your £' + depAmount_(done) + ' deposit.\n\nPlease pick another time at ' + CFG.site + '/book.html or call us on ' + CFG.phone + '.\n\n' + CFG.name }); } catch (e) { console.error(e); }
+  return 'refunded';
+}
+function checkPaid_(d) { // the guest's page asks this after Whop sends them back
+  var r = find_(d.id, d.t); if (!r) return { ok: false, error: 'notfound' };
+  var s = settle_(r); r = rowById_(r.id);
+  return { ok: true, state: s, id: r.id, when: nice_(r.date, r.time), size: r.size, amount: depAmount_(r), email: r.email, pay: s === 'waiting' && holding_(r) ? r.payUrl : '' };
+}
+function sweepDeposits() {
+  if (!depProp_('WHOP_KEY')) return;
+  rows_().filter(function (r) { return r.status === 'pending'; }).forEach(function (r) { try { settle_(r); } catch (e) { console.error(e); } });
+}
+
+/* ---------- giving it back ---------- */
+function hoursLeft_(r) { var n = nowLondon_(); return (daysBetween_(n.date, r.date) * 1440 + toMins_(r.time) - n.mins) / 60; }
+function refundable_(r) { return depState_(r) === 'paid' && hoursLeft_(r) >= DEP.refundHours; }
+function refund_(r) {
+  if (depState_(r) !== 'paid' || !r.payId) return false;
+  try {
+    whop_('post', '/payments/' + encodeURIComponent(r.payId) + '/refund', {}, 'refund-' + r.payId);
+    change_(r.id, function (x) { x.deposit = 'refunded:' + depAmount_(x); return true; });
+    return true;
+  } catch (e) {
+    console.error(e);
+    change_(r.id, function (x) { x.deposit = 'refund failed:' + depAmount_(x); return true; });
+    try { MailApp.sendEmail({ to: CFG.notifyEmail, subject: 'Deposit refund needs doing by hand: ' + r.id, body: r.name + ' (' + r.email + ') is owed £' + depAmount_(r) + ' for booking ' + r.id + ', payment ' + r.payId + '. The automatic refund did not go through.' }); } catch (x) { console.error(x); }
+    return false;
+  }
+}

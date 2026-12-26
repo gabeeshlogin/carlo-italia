@@ -216,3 +216,11 @@ radial-gradient(circle at 6% 18%,rgba(255,206,120,.55) 0 3px,transparent 14px),r
 .holiday-note{border-left:4px solid var(--green);background:var(--plaster);padding:14px 18px;margin-bottom:24px;font-size:16px;line-height:1.5}
 .holiday-note strong{display:block}
 [data-until][hidden]{display:none}
+
+/* card deposit shown before booking */
+.cb-deposit{border:2px solid var(--dark);background:var(--plaster);padding:16px 18px;margin:18px 0}
+.cb-deposit[hidden]{display:none}
+.cb-deposit b{display:block;font-family:'Young Serif',Georgia,serif;font-weight:400;font-size:21px;margin-bottom:6px}
+.cb-deposit p{margin:0 0 6px;font-size:15px;line-height:1.5}
+.cb-deposit p:last-child{margin:0}
+.cb-done .button{margin-top:14px}
