@@ -1,0 +1,1 @@
+[["    if (depProp_('WHOP_PRODUCT')) v.product_id", "    v.override_tax_type = 'inclusive'; v.adaptive_pricing_enabled = false; // guests always pay exactly \u00a310 each, in pounds, with no tax added on top\n    if (depProp_('WHOP_PRODUCT')) v.product_id"]]

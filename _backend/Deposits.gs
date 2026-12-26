@@ -46,6 +46,7 @@ function startPay_(b) {
   try {
     var amount = depAmount_(b), v = { account_id: depProp_('WHOP_ACCOUNT'), currency: 'gbp', billing_type: 'one_time', initial_price: amount,
       description: 'Deposit for ' + b.size + (+b.size === 1 ? ' guest' : ' guests') + ' at ' + CFG.name + ', ' + nice_(b.date, b.time) + '. It comes off your bill.' };
+    v.override_tax_type = 'inclusive'; v.adaptive_pricing_enabled = false; // guests always pay exactly £10 each, in pounds, with no tax added on top
     if (depProp_('WHOP_PRODUCT')) v.product_id = depProp_('WHOP_PRODUCT');
     var c = whop_('post', '/checkout_configurations', { account_id: depProp_('WHOP_ACCOUNT'), mode: 'payment', variant: v, metadata: { booking: b.id }, payment_method_configuration: DEP.cards,
       redirect_url: CFG.site + '/book.html?dep=' + encodeURIComponent(b.id) + '&t=' + b.token }, 'dep-' + b.token);
